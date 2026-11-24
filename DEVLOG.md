@@ -477,3 +477,29 @@ Phase 1 complete.
 - `/research/` for a user holding AAPL, MSFT, XOM, SPY: 12 opportunities, none held; heavy warning on a Technology company; table 64 rows; filters Energy → 4, hide held → 61, Positive → 14. `/research/SLB`: 5 category tables, statements, metrics, news, concentration; AAPL page marked "You hold"; JPM bank notes; `/research/ZZZZ` → 404; user without holdings → invitation; no saved batch → "not calculated yet"; logged out → login. All older pages still 200. Desktop and 390 px phone screenshots checked.
 
 **Phase 6 is complete:** curated universe, hybrid fundamentals, the Research Confidence Score, and research pages with a diversification check.
+
+---
+
+## 2026-11-24 — Phase 7: Insights page (Section E)
+
+**Before starting:** Logan said "Start phase 7". His account had one holding; the research score batch was refreshed first (it was 5 days old; 278 s because news, prices, and history had all expired). No install.
+
+**What we built**
+- `app/services/insights.py` (new): four question builders, each returning an `Answer` (headline from a template filled with calculated numbers, question-specific data, sources with data times, notes). Nothing is written freehand.
+  1. **Why is my portfolio up or down today?** Each holding's change and its *contribution* to the portfolio's move (its dollar change ÷ the portfolio's previous value, in percentage points; the contributions add up exactly to the total), the biggest driver and any holding that moved the other way, the S&P 500's move for comparison, and recent headlines for the two biggest movers (facts, explicitly "not claimed to be the cause").
+  2. **What are the biggest risks and concentrations?** Sector exposure (from `sector_exposure()`), rule-based flags (sector ≥ 25%, single holding ≥ 20%, fewer than 3 sectors, volatility > 40%, drop deeper than 30%), each holding's 1-year volatility and worst drop, and the risk sentences from the research score batch for holdings in the research list.
+  3. **Which holdings are most exposed to interest-rate changes?** The rule comes straight from the topic map's "rates rising" scenario (Real Estate, Utilities, Consumer Discretionary, Technology hurt; Financials helped), plus a measured **past-year sensitivity**: the slope of each day's stock return against that day's change in the 10-year Treasury yield, per +0.10 point, with its correlation. Current 10-year yield and Fed funds range shown as context. Funds and unnamed sectors say so.
+  4. **How do two companies compare?** Two dropdowns (the 64 research companies, grouped by sector, so input is validated by construction), side by side: delayed price + time, market value, research score, all 14 metrics with formulas on hover, 1-year return and volatility, statement source. "Side by side, not ranked."
+- `app/routes/insights.py` (new): `/insights/`, builds the portfolio summary once for all answers; compare defaults to the first two holdings in the research list.
+- `app/templates/insights/index.html` (new), "Insights" nav link, styles.
+
+**Problems and fixes**
+- **The Jinja dictionary-method trap, twice more** (first seen in 5B): `ans.data.items` and `row.values` found Python's built-in dict methods instead of our keys → renamed to `holdings` and `cells`, and scanned every template for all dict-method names (`items`, `values`, `keys`, `update`, `copy`, `pop`, …): none left. Lesson: never name a dictionary key after a dict method if a template reads it.
+- Wording: "up +$95.86" (double sign), "a relationship (correlation +0.35)" → weak / moderate / strong, "JPM is in sectors" → "in a sector".
+- The rate table showed MSFT ("hurt by rising rates") and JPM ("helped") moving the *opposite* way over the past year. Both relationships were weak, so the answer now adds an automatic note: "the past year's moves ran opposite to the sector rule, but the relationship was weak, so the data neither confirms nor contradicts the rule."
+- Phone screenshot: the contributions table ran off-screen → tables scroll sideways, company names hidden on narrow screens, arrows kept on one line.
+
+**Testing**
+- The sensitivity formula recovers a known answer: a made-up stock built to move exactly −0.30% per +0.10 point gives −0.300% (correlation −1.000) over 259 days.
+- Demo portfolio (AAPL, MSFT, JPM, NEE, PLD, XOM, SPY, SHOP.TO): contributions sum to the portfolio's move (+0.811 = +0.811%); SHOP.TO noted as excluded (CAD); Technology 42% and AAPL 30% flagged; NEE/PLD/AAPL/MSFT "hurt", JPM "helped", XOM "no direct rule", SPY "fund"; every holding has a past-year measure; compare NVDA vs AMD (14 measures), same company twice, unknown and junk input handled.
+- Page: 4 answers, 4 source lists; empty portfolio → invitations, compare still works; a copy of the real one-holding portfolio renders all four; logged out → login; all other pages 200. Desktop and phone screenshots checked.

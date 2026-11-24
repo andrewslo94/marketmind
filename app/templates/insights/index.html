@@ -1,0 +1,209 @@
+{% extends "base.html" %}
+{% block title %}Insights{% endblock %}
+
+{% block content %}
+{% macro sources(ans) %}
+<div class="mm-sources mt-3">
+    <div class="mm-dev-col-title mb-1">Sources and data times</div>
+    <ul class="mb-0">
+        {% for s in ans.sources %}
+        <li>{{ s.name }}{% if s.detail %} · {{ s.detail }}{% endif %}{% if s.as_of %} · {{ s.as_of|et_time }}{% endif %}</li>
+        {% endfor %}
+    </ul>
+    {% for n in ans.notes %}<div class="mm-row-sub mt-1">{{ n }}</div>{% endfor %}
+</div>
+{% endmacro %}
+{% macro dir_class(v) %}{{ "mm-gain" if v > 0 else ("mm-loss" if v < 0 else "mm-muted") }}{% endmacro %}
+{% macro arrow(v) %}{{ "▲" if v > 0 else ("▼" if v < 0 else "●") }}{% endmacro %}
+
+<div class="mb-3">
+    <p class="mm-eyebrow mb-1">Section E</p>
+    <h1 class="h3 mb-1">Insights</h1>
+    <p class="mm-muted mb-0">Built-in questions answered from your portfolio and MarketMind's data. Every answer is generated from
+        templates and calculations, never written freehand, and lists its sources and data times.</p>
+</div>
+<div class="d-flex flex-wrap gap-2 mb-4">
+    {% for ans in answers %}<a class="mm-chip" href="#q-{{ ans.key }}">{{ ans.question }}</a>{% endfor %}
+</div>
+
+{% for ans in answers %}
+<section class="mm-card mb-4" id="q-{{ ans.key }}">
+    <h2 class="h5 mb-2">{{ ans.question }}</h2>
+    {% if not ans.available %}
+    <p class="mm-muted mb-0">{{ ans.reason }}
+        {% if ans.key != "compare" %}<a href="{{ url_for('portfolio.add_holding') }}">Add a holding</a>{% endif %}</p>
+    {% else %}
+    <p class="mm-answer">{{ ans.headline }}</p>
+    {% endif %}
+
+    {# ---------------- 1. Today ---------------- #}
+    {% if ans.key == "today" and ans.available %}
+    <div class="row g-4">
+        <div class="col-lg-7">
+            <div class="table-responsive">
+            <table class="table mm-table mm-table-compact mb-0">
+                <thead><tr><th>Holding</th><th class="text-end">Today</th><th class="text-end">Change</th>
+                    <th class="text-end" title="Share of the portfolio's % move, in percentage points; these add up to the total">Contribution</th></tr></thead>
+                <tbody>
+                    {% for r in ans.data.rows %}
+                    <tr><td><a class="mm-ticker mm-ticker-link" href="{{ url_for('stocks.detail', ticker=r.ticker) }}">{{ r.ticker }}</a>
+                            <span class="mm-row-sub d-none d-md-inline"> {{ r.name or "" }}</span></td>
+                        <td class="text-end text-nowrap {{ dir_class(r.day_pct or 0) }}">{{ arrow(r.day_pct or 0) }} {{ r.day_pct|pct }}</td>
+                        <td class="text-end {{ dir_class(r.day_change) }}">{{ r.day_change|signed_money }}</td>
+                        <td class="text-end mm-num">{{ "%+.2f"|format(r.contribution) if r.contribution is not none else "—" }} pts</td></tr>
+                    {% endfor %}
+                    <tr class="fw-semibold"><td>Portfolio</td><td class="text-end {{ dir_class(ans.data.pct or 0) }}">{{ ans.data.pct|pct }}</td>
+                        <td class="text-end {{ dir_class(ans.data.total) }}">{{ ans.data.total|signed_money }}</td>
+                        <td class="text-end mm-num">{{ "%+.2f"|format(ans.data.pct or 0) }} pts</td></tr>
+                </tbody>
+            </table>
+            </div>
+        </div>
+        <div class="col-lg-5">
+            <div class="mm-dev-col-title"><span class="badge mm-badge-delayed me-1">Verified facts</span> Recent headlines for the biggest movers</div>
+            {% for n in ans.data.news %}
+            <div class="mm-dev-article">
+                <span class="badge mm-badge-ticker">{{ n.ticker }}</span>
+                <a class="mm-article-title small" href="{{ n.url }}" target="_blank" rel="noopener noreferrer">{{ n.headline }}</a>
+                <div class="mm-article-meta">{{ n.publisher }} · {{ n.published_at|fromiso|et_time if n.published_at else "time unavailable" }}
+                    · <span class="mm-term mm-term-{{ n.sentiment }}">{{ n.sentiment }}</span> <span class="mm-row-sub">(interpretation)</span></div>
+            </div>
+            {% else %}<p class="small mm-muted">No recent headlines for these holdings.</p>{% endfor %}
+            <div class="mm-row-sub mt-2">Headlines are shown for context. MarketMind doesn't claim any single article caused a price move.</div>
+        </div>
+    </div>
+    {% endif %}
+
+    {# ---------------- 2. Risks ---------------- #}
+    {% if ans.key == "risks" and ans.available %}
+    <div class="row g-4">
+        <div class="col-lg-5">
+            <div class="mm-dev-col-title">Sector exposure (share of current value)</div>
+            <div class="mm-cat-bars">
+                {% for s in ans.data.sectors %}
+                <div class="mm-cat-row" title="{{ s.tickers|join(', ') }}">
+                    <span class="mm-cat-name">{{ s.sector }}</span>
+                    <span class="mm-bar-track"><span class="mm-bar-fill" style="width: {{ s.pct }}%"></span></span>
+                    <span class="mm-cat-score">{{ "%.0f"|format(s.pct) }}%</span>
+                </div>
+                {% endfor %}
+                {% for u in ans.data.funds %}
+                <div class="mm-cat-row"><span class="mm-cat-name">{{ u.ticker }} (fund)</span>
+                    <span class="mm-bar-track"><span class="mm-bar-fill mm-bar-fund" style="width: {{ u.pct }}%"></span></span>
+                    <span class="mm-cat-score">{{ "%.0f"|format(u.pct) }}%</span></div>
+                {% endfor %}
+            </div>
+            <div class="table-responsive mt-3">
+            <table class="table mm-table mm-table-compact mb-0">
+                <thead><tr><th>Holding</th><th class="text-end">Share</th><th class="text-end">1-yr volatility</th><th class="text-end">Worst drop</th></tr></thead>
+                <tbody>
+                    {% for x in ans.data.risk_rows %}
+                    <tr><td><span class="mm-ticker">{{ x.row.ticker }}</span></td>
+                        <td class="text-end mm-num">{{ "%.1f"|format(x.row.allocation_pct) }}%</td>
+                        <td class="text-end mm-num">{{ "%.0f"|format(x.stats.volatility * 100) ~ "%" if x.stats else "—" }}</td>
+                        <td class="text-end mm-num">{{ "%.0f"|format(x.stats.max_drawdown * 100) ~ "%" if x.stats else "—" }}</td></tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+            </div>
+        </div>
+        <div class="col-lg-7">
+            <div class="mm-dev-col-title"><span class="badge mm-badge-interp me-1">Rule-based flags</span></div>
+            {% if ans.data.flags %}
+            <ul class="mm-why mm-why-risk">{% for f in ans.data.flags %}<li>{{ f }}</li>{% endfor %}</ul>
+            {% else %}<p class="small mm-muted">No flags triggered.</p>{% endif %}
+            {% if ans.data.research %}
+            <div class="mm-dev-col-title mt-3">From the research scores of your holdings</div>
+            {% for r in ans.data.research %}
+            <div class="small mb-2"><a class="mm-ticker mm-ticker-link" href="{{ url_for('research.company', ticker=r.ticker) }}">{{ r.ticker }}</a>
+                · score {{ r.overall if r.overall is not none else "—" }}{% if r.outlook %} ({{ r.outlook|lower }} outlook){% endif %}
+                {% if r.risks %}<ul class="mm-why mm-why-risk mt-1">{% for x in r.risks %}<li>{{ x }}</li>{% endfor %}</ul>
+                {% else %}<span class="mm-muted"> · no risks flagged</span>{% endif %}</div>
+            {% endfor %}
+            {% if ans.data.snap and ans.data.snap.stale %}<div class="mm-row-sub">These research scores are more than a day old.</div>{% endif %}
+            {% endif %}
+        </div>
+    </div>
+    {% endif %}
+
+    {# ---------------- 3. Interest rates ---------------- #}
+    {% if ans.key == "rates" and ans.available %}
+    {% set ctx = ans.data.context %}
+    <div class="d-flex flex-wrap gap-3 mb-3 small">
+        {% if ctx.ten_year %}<span><span class="mm-fact-label">10-year Treasury yield</span>{{ ctx.ten_year.value }}
+            <span class="mm-row-sub">({{ ctx.ten_year.time|et_time }}, delayed)</span></span>{% endif %}
+        {% if ctx.fed_funds %}<span><span class="mm-fact-label">Fed funds target range</span>{{ ctx.fed_funds.value }}
+            <span class="mm-row-sub">({{ ctx.fed_funds.detail }})</span></span>{% endif %}
+    </div>
+    <div class="table-responsive">
+        <table class="table mm-table mm-table-compact mb-0">
+            <thead><tr><th>Holding</th><th>Sector</th><th>Rule <span class="badge mm-badge-interp">Interpretation</span></th>
+                <th class="text-end" title="Average daily move per +0.10 point in the 10-year yield, past year">Past-year move per +0.10 pt</th>
+                <th class="text-end">Correlation</th><th class="text-end">Share</th></tr></thead>
+            <tbody>
+                {% for i in ans.data.holdings %}
+                <tr>
+                    <td><span class="mm-ticker">{{ i.row.ticker }}</span></td>
+                    <td class="small">{{ i.sector }}</td>
+                    <td class="small"><span class="fw-semibold {{ 'mm-loss' if i.rule.startswith('Hurt') else ('mm-gain' if i.rule.startswith('Helped') else 'mm-muted') }}">{{ i.rule }}</span>
+                        <div class="mm-row-sub">{{ i.why }}</div></td>
+                    <td class="text-end mm-num">{{ "%+.2f"|format(i.sens.per_10bp) ~ "%" if i.sens else "—" }}</td>
+                    <td class="text-end mm-num">{{ "%+.2f"|format(i.sens.correlation) if i.sens else "—" }}</td>
+                    <td class="text-end mm-num">{{ "%.1f"|format(i.row.allocation_pct) }}%</td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+    {% endif %}
+
+    {# ---------------- 4. Compare ---------------- #}
+    {% if ans.key == "compare" %}
+    <form method="get" action="{{ url_for('insights.index') }}#q-compare" class="row g-2 align-items-end mb-3" aria-label="Choose two companies">
+        {% for side in ["a", "b"] %}
+        <div class="col-5 col-md-4">
+            <label class="form-label small mm-muted" for="cmp-{{ side }}">{{ "First" if side == "a" else "Second" }} company</label>
+            <select class="form-select form-select-sm" id="cmp-{{ side }}" name="{{ side }}">
+                {% for sector, cos in by_sector.items() %}
+                <optgroup label="{{ sector }}">
+                    {% for c in cos %}<option value="{{ c.ticker }}" {% if pick[side] == c.ticker %}selected{% endif %}>{{ c.ticker }} · {{ c.name }}</option>{% endfor %}
+                </optgroup>
+                {% endfor %}
+            </select>
+        </div>
+        {% endfor %}
+        <div class="col-2 col-md-2"><button type="submit" class="btn btn-success btn-sm w-100">Compare</button></div>
+    </form>
+    {% if ans.available %}
+    {% set A, B = ans.data.sides %}
+    <div class="table-responsive">
+        <table class="table mm-table mm-table-compact mb-0">
+            <thead><tr><th>Measure</th>
+                {% for s in ans.data.sides %}<th class="text-end"><a class="mm-ticker mm-ticker-link" href="{{ url_for('research.company', ticker=s.company.ticker) }}">{{ s.company.ticker }}</a>
+                    <div class="mm-row-sub fw-normal">{{ s.company.industry }}</div></th>{% endfor %}</tr></thead>
+            <tbody>
+                <tr><td>Price <span class="mm-row-sub">(delayed)</span></td>
+                    {% for s in ans.data.sides %}<td class="text-end mm-num">{{ s.quote.price|money if s.quote.price else "Data unavailable" }}
+                        <div class="mm-row-sub">{{ s.quote.market_time|fromiso|et_time if s.quote.market_time else "" }}</div></td>{% endfor %}</tr>
+                <tr><td>Market value</td>{% for s in ans.data.sides %}<td class="text-end mm-num">{{ "$" ~ (s.quote.market_cap|big_number) if s.quote.market_cap else "—" }}</td>{% endfor %}</tr>
+                <tr><td>Research Confidence Score <span class="badge mm-badge-interp">Interpretation</span></td>
+                    {% for s in ans.data.sides %}<td class="text-end mm-num">{{ (s.card.overall ~ "/100 · " ~ s.card.outlook) if s.card and s.card.overall is not none else "—" }}</td>{% endfor %}</tr>
+                {% for row in ans.data.table %}
+                <tr><td title="{{ row.formula }}">{{ row.label }}</td>
+                    {% for v in row.cells %}<td class="text-end mm-num" {% if row.notes[loop.index0] %}title="{{ row.notes[loop.index0] }}"{% endif %}>{{ v }}</td>{% endfor %}</tr>
+                {% endfor %}
+                <tr><td>1-year return</td>{% for s in ans.data.sides %}<td class="text-end mm-num">{{ "%+.1f"|format(s.stats.return_1y * 100) ~ "%" if s.stats else "—" }}</td>{% endfor %}</tr>
+                <tr><td>1-year volatility</td>{% for s in ans.data.sides %}<td class="text-end mm-num">{{ "%.0f"|format(s.stats.volatility * 100) ~ "%" if s.stats else "—" }}</td>{% endfor %}</tr>
+                <tr><td>Statements from</td>{% for s in ans.data.sides %}<td class="text-end small">{{ s.record.source }}</td>{% endfor %}</tr>
+            </tbody>
+        </table>
+    </div>
+    <div class="mm-row-sub mt-2">Hover a measure for its formula, or a "—" for why it's missing.</div>
+    {% endif %}
+    {% endif %}
+
+    {% if ans.available %}{{ sources(ans) }}{% endif %}
+</section>
+{% endfor %}
+<p class="small mm-muted mb-0">Insights describe your data and past relationships. They are not predictions and never recommend buying or selling.</p>
+{% endblock %}

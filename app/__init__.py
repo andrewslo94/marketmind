@@ -44,6 +44,7 @@ def create_app(config_class=Config):
     # Register blueprints (groups of routes). Imported here, inside the
     # function, so each blueprint is loaded when the app is built.
     from app.routes.auth import auth_bp
+    from app.routes.insights import insights_bp
     from app.routes.main import main_bp
     from app.routes.market import market_bp
     from app.routes.news import news_bp
@@ -58,6 +59,7 @@ def create_app(config_class=Config):
     app.register_blueprint(news_bp)
     app.register_blueprint(market_bp)
     app.register_blueprint(research_bp)
+    app.register_blueprint(insights_bp)
 
     # Terminal commands, e.g. `flask --app run refresh-fundamentals` (app/cli.py).
     from app.cli import register_cli, register_research_commands
