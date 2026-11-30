@@ -669,3 +669,27 @@ Phase 1 complete.
 - Logan reported that the test run "did not finish with OK". His captured output did end with `Ran 65 tests … OK`, but it was **1,190 lines long**: almost all expected warnings ("Fetch failed for quote:AAPL … using the bundled sample data"), because the tests deliberately make providers fail hundreds of times. A wall of "Fetch failed" lines looks like failure, and would to the professor too.
 - Fixes in the shared test setup (`tests/__init__.py`): `logging.disable(logging.WARNING)` hides those expected warnings (errors and test failures still show), and a new `close_database()` cleanup closes each test's in-memory database. That removed the remaining `ResourceWarning: unclosed database` lines, which Python 3.13 prints when a database connection is left open.
 - The output is now one dot per test followed by `Ran 65 tests` and `OK`.
+
+---
+
+## 2026-11-30 — Phase 8, Step 4b: `.env.example` and friendly error pages (Step 4 complete)
+
+**Before starting:** Logan confirmed the 4a test run, committed it (d3393ff), and said "please start step 4b". No install.
+
+**What we built**
+- **`.env.example`**: every setting the app reads, all empty, with what each is for, where to get each free key, and copy commands for Mac and Windows. It says plainly that a `.env` is optional: without one, MarketMind makes its own secret key and uses the labeled sample data. An empty line counts as "not set" (already true: every key is checked with `if not key`). `DATABASE_URL` is documented but commented out, because an *empty* value would break the database setting. Git tracks the file; only the exact name `.env` is ignored.
+- **Friendly error pages**: one template (`templates/error.html`) inside the normal site layout, filled in by four site-wide handlers in `routes/main.py` (`app_errorhandler` applies them to every page, not just one blueprint's). Before, Flask showed a plain, unstyled page.
+  - **400**: "This request couldn't be processed… the page may have expired. Go back, reload, and try again." This also catches a form sent without a valid CSRF token.
+  - **404**: "Page not found… doesn't exist on MarketMind or isn't available to your account." The wording is the same for another user's holding, so it doesn't reveal that the holding exists.
+  - **405**: "That address can't be opened directly", e.g. typing `/logout` into the address bar.
+  - **500**: "Something went wrong on our side… the details were recorded in the server's log." The visitor never sees technical details. The handler first undoes any half-finished database step (`db.session.rollback()`) so the page itself can load.
+  - Logged-in visitors get "Go to your portfolio"; everyone gets "Home".
+
+**Testing**
+- `python -m unittest`: **72 tests, all pass** (output: dots, then OK).
+- `.env.example`: lists every setting `config.py` reads (found automatically in the code), the four secrets are empty, and none of the real `.env` values appear in it. **Copied unchanged into a config**: the app starts, generates its secret key, and the Markets page reports "FRED_API_KEY is not set in .env" instead of crashing.
+- Error pages: unknown address → 404; another user's holding → 404 with "Go to your portfolio"; `GET /logout` → 405; form without a CSRF token → 400 "may have expired"; a page that crashes on purpose → 500 "Something went wrong", with neither the error text nor "Traceback" on the page, while the test confirms the error *is* in the server's log. Each is inside the site layout.
+- **Checking the checks:** with the four handlers switched off (Flask's plain pages back), all 5 error-page tests fail.
+- Screenshot of the 404 page as a logged-in visitor: site layout, message, "Go to your portfolio" and "Home" buttons.
+
+**Step 4 complete:** the app works without Wi-Fi, a new user can see every setting in `.env.example`, and errors show friendly pages.

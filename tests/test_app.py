@@ -214,6 +214,97 @@ class FreshDownloadTests(AppTestCase):
         self.assertEqual(self.app.config["SECRET_KEY"], "test-only-secret")
         self.assertFalse(os.path.exists(os.path.join(self.instance_dir, "secret_key")))
 
+    @staticmethod
+    def env_example():
+        """The settings in .env.example as {name: value} (comment lines skipped)."""
+        text = (PROJECT / ".env.example").read_text(encoding="utf-8")
+        pairs = [line.split("=", 1) for line in text.splitlines() if line.strip() and not line.startswith("#")]
+        return text, {name.strip(): value.strip() for name, value in pairs}
+
+    def test_env_example_lists_every_setting_with_no_real_values(self):
+        text, values = self.env_example()
+        settings = re.findall(r'os\.environ\.get\(\s*"([A-Z_]+)"', (PROJECT / "config.py").read_text(encoding="utf-8"))
+        self.assertGreaterEqual(len(settings), 6)
+        for name in settings:
+            with self.subTest(setting=name):
+                if name == "DATABASE_URL":  # advanced: documented but switched off, since an empty value would break it
+                    self.assertIn(f"# {name}=", text)
+                else:
+                    self.assertIn(name, values)
+        for name in ("SECRET_KEY", "FINNHUB_API_KEY", "FRED_API_KEY", "FMP_API_KEY"):
+            self.assertEqual(values[name], "", f"{name} must be empty in .env.example")
+            real = os.environ.get(name)  # from the developer's own .env
+            if real and len(real) >= 8:
+                self.assertNotIn(real, text)
+
+    def test_env_example_copied_unchanged_works(self):
+        """A new user copies .env.example to .env without filling anything in: empty means 'not set'."""
+        from app import create_app
+
+        _, values = self.env_example()
+        copied = type("CopiedEnvExample", (TestConfig,), values)  # a config class with exactly those values
+        app = create_app(copied, instance_path=self.instance_dir)
+        self.addCleanup(close_database, app)
+        self.assertGreaterEqual(len(app.config["SECRET_KEY"]), 32)  # generated, since it was empty
+        client = app.test_client()
+        client.post("/register", data={"username": "newuser", "email": "new@example.com",
+                                       "password": "password123", "confirm_password": "password123"})
+        client.post("/login", data={"username": "newuser", "password": "password123"})
+        page = client.get("/market/").get_data(as_text=True)
+        self.assertIn("FRED_API_KEY is not set in .env", page)  # an empty key is reported as missing, no crash
+
+
+# ---------------------------------------------------------------------------
+# Friendly error pages (templates/error.html, handlers in routes/main.py)
+# ---------------------------------------------------------------------------
+class ErrorPageTests(AppTestCase):
+
+    def setUp(self):
+        super().setUp()
+
+        def crash():
+            raise RuntimeError("deliberate test crash")
+
+        # A page that fails on purpose, to see what a visitor gets from an unexpected error.
+        self.app.add_url_rule("/test-crash", "test_crash", crash)
+
+    def check(self, response, code, words):
+        page = response.get_data(as_text=True)
+        self.assertEqual(response.status_code, code)
+        self.assertIn(words, page)
+        self.assertIn("mm-navbar", page)  # inside the normal site layout, not Flask's plain page
+        self.assertIn('href="/"', page)  # a way back
+        return page
+
+    def test_unknown_address(self):
+        self.check(self.client.get("/no-such-page"), 404, "Page not found")
+
+    def test_someone_elses_holding(self):
+        self.register_and_login("alice")
+        self.seed_quote("AAPL", price=200, previous_close=195)
+        self.client.post("/portfolio/add", data={"ticker": "AAPL", "shares": "1", "avg_price": "100"})
+        self.logout()
+        self.register_and_login("bob")
+        page = self.check(self.client.get("/portfolio/1/edit"), 404, "Page not found")
+        self.assertIn("Go to your portfolio", page)  # logged-in visitors get a link to their own
+
+    def test_address_typed_into_the_browser(self):
+        self.register_and_login()
+        self.check(self.client.get("/logout"), 405, "opened directly")  # logout only works as a button
+
+    def test_expired_form(self):
+        self.register_and_login()
+        self.app.config["WTF_CSRF_ENABLED"] = True
+        self.check(self.client.post("/portfolio/load-sample"), 400, "may have expired")
+
+    def test_unexpected_error(self):
+        self.app.config["PROPAGATE_EXCEPTIONS"] = False  # behave like the real server, not a test
+        with self.assertLogs(self.app.logger, level="ERROR") as logs:
+            page = self.check(self.client.get("/test-crash"), 500, "Something went wrong")
+        self.assertNotIn("deliberate test crash", page)  # no technical details for the visitor...
+        self.assertNotIn("Traceback", page)
+        self.assertIn("deliberate test crash", "\n".join(logs.output))  # ...but they are in the server's log
+
 
 # ---------------------------------------------------------------------------
 # Works without Wi-Fi: every file a page loads comes from the app itself

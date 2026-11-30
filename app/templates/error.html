@@ -1,0 +1,20 @@
+{# error.html — one friendly page for 400 / 404 / 405 / 500 errors, inside the
+   normal site layout. Filled in by the handlers in routes/main.py. It never
+   shows technical details: those stay in the server's log. #}
+{% extends "base.html" %}
+
+{% block title %}{{ heading }}{% endblock %}
+
+{% block content %}
+<div class="mm-card text-center py-5">
+    <p class="mm-eyebrow mb-2">Error {{ code }}</p>
+    <h1 class="h4 mb-2">{{ heading }}</h1>
+    <p class="mm-muted mb-4 mx-auto" style="max-width: 36rem;">{{ message }}</p>
+    <div class="d-flex flex-wrap justify-content-center gap-2">
+        {% if current_user.is_authenticated %}
+        <a class="btn btn-success" href="{{ url_for('portfolio.dashboard') }}">Go to your portfolio</a>
+        {% endif %}
+        <a class="btn btn-outline-secondary" href="{{ url_for('main.home') }}">Home</a>
+    </div>
+</div>
+{% endblock %}
