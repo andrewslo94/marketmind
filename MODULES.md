@@ -12,7 +12,7 @@ The course guarantees the Python standard library, pandas, and seaborn. This fil
 | Optional (live data) | **yfinance**, **vaderSentiment** | No. Without yfinance the app uses bundled, clearly labeled sample data (done and tested); vaderSentiment can be bundled into the project instead of installed (if needed) |
 | Already guaranteed | pandas, the standard library | — |
 | Being removed | python-dotenv, requests, Flask-SQLAlchemy, Flask-Login, Flask-WTF + WTForms, email-validator | No, after the replacement |
-| Not Python modules | Bootstrap, plotly.js (run in the browser) | Bundled as static files, nothing to install |
+| Not Python modules | Bootstrap, plotly.js, the Inter font (used by the browser) | Bundled in `app/static/vendor/`, nothing to install |
 
 Tests use the standard library's `unittest`, so no test framework needs installing either.
 
@@ -59,7 +59,15 @@ Tests use the standard library's `unittest`, so no test framework needs installi
 `requests` is still installed if yfinance is (yfinance depends on it), but MarketMind's own code won't import it.
 
 ## Not Python modules
-- **Bootstrap 5.3.3** (page styling and the mobile menu, MIT) and **plotly.js 3.0.1** (interactive charts, MIT) are JavaScript/CSS files that run in the browser. No Python plotly package is used. Both are currently loaded from public CDNs; they are being bundled in `app/static/vendor/` so the app also works without an internet connection.
+These files are used by the browser, not by Python, and are bundled in `app/static/vendor/`. Every file a page loads therefore comes from MarketMind itself, so styling and charts work without an internet connection, and no visitor's browser contacts a third-party site. No Python plotly package is used.
+
+| File | What it is | License | Where it came from and how it was checked |
+|---|---|---|---|
+| `bootstrap.min.css`, `bootstrap.bundle.min.js` | Bootstrap 5.3.3: page styling, mobile menu | MIT (header in each file) | jsDelivr; both match Bootstrap's published integrity hashes (SHA-384) |
+| `plotly-3.0.1.min.js` | plotly.js 3.0.1: interactive charts | MIT (header in the file) | cdn.plot.ly; byte-for-byte identical to the copy in the npm package `plotly.js-dist-min@3.0.1` |
+| `inter-latin-wght-normal.woff2` | Inter font (latin characters, weights 100–900) | SIL Open Font License 1.1 (`inter-LICENSE.txt`) | npm package `@fontsource-variable/inter@5.2.8` |
+
+The automated tests record each file's SHA-256 fingerprint and fail if a file changes, and they fail if any page refers to a script, stylesheet, or font on another website.
 
 ## Python version
 Developed on Python 3.13. The oldest supported version will be confirmed during the clean-install test and stated in the README.

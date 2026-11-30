@@ -3,6 +3,18 @@
    Loaded after Bootstrap, so these rules override its defaults.
    ========================================================= */
 
+/* ---- Font: Inter, bundled in static/vendor/ (SIL Open Font License, see
+   inter-LICENSE.txt) so pages and charts look the same with or without an
+   internet connection. One variable-weight file covers weights 100-900;
+   characters it lacks (e.g. the ▲▼ arrows) come from the system font. ---- */
+@font-face {
+    font-family: "Inter";
+    font-style: normal;
+    font-weight: 100 900;
+    font-display: swap;
+    src: url("../vendor/inter-latin-wght-normal.woff2") format("woff2");
+}
+
 /* ---- Color tokens: change a color here and it updates everywhere ---- */
 :root {
     --mm-bg:        #0b0f17;   /* page background */

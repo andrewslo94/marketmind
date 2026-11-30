@@ -20,11 +20,18 @@ inherits from it gets self.app (a fresh MarketMind) and self.client (a
 pretend browser that sends requests to it without starting a server).
 """
 import importlib.util
+import logging
 import tempfile
 import unittest
 from unittest import mock
 
 from config import Config
+
+# The app logs a warning each time a provider fails and a fallback is used.
+# The tests cause that on purpose hundreds of times, which buried the result
+# line under ~1,200 lines of warnings. Hide warnings (errors still show);
+# the tests check the fallbacks themselves.
+logging.disable(logging.WARNING)
 
 NETWORK_BLOCKED = OSError("network blocked in tests")
 # find_spec looks for a module without importing it: None means not installed.
@@ -42,6 +49,16 @@ class TestConfig(Config):
     FINNHUB_API_KEY = None
     FRED_API_KEY = None
     FMP_API_KEY = None
+
+
+def close_database(app):
+    """Close an app's database connection when a test is done with it
+    (Python warns about connections left open)."""
+    from app.extensions import db
+
+    with app.app_context():
+        db.session.remove()
+        db.engine.dispose()
 
 
 class AppTestCase(unittest.TestCase):
@@ -86,6 +103,7 @@ class AppTestCase(unittest.TestCase):
         self.addCleanup(folder.cleanup)
         self.instance_dir = folder.name
         self.app = create_app(self.config, instance_path=self.instance_dir)
+        self.addCleanup(close_database, self.app)
         self.client = self.app.test_client()
 
         if self.push_app_context:

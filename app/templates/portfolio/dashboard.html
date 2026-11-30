@@ -186,7 +186,7 @@
 
 {% block scripts %}
 {% if summary.holding_count and chart.tickers %}
-<script src="https://cdn.plot.ly/plotly-3.0.1.min.js" charset="utf-8"></script>
+<script src="{{ url_for('static', filename='vendor/plotly-3.0.1.min.js') }}" charset="utf-8"></script>
 <script src="{{ url_for('static', filename='js/dashboard_chart.js') }}"></script>
 {% endif %}
 {% endblock %}

@@ -202,6 +202,6 @@
 {% endblock %}
 
 {% block scripts %}
-<script src="https://cdn.plot.ly/plotly-3.0.1.min.js" charset="utf-8"></script>
+<script src="{{ url_for('static', filename='vendor/plotly-3.0.1.min.js') }}" charset="utf-8"></script>
 <script src="{{ url_for('static', filename='js/market_chart.js') }}"></script>
 {% endblock %}

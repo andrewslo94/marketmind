@@ -643,3 +643,29 @@ Phase 1 complete.
 - Live check after the change (one Yahoo quote + one history call, in-memory database): AAPL $355.89 from a few minutes earlier, 21 days of history, not marked as sample. The live path still works.
 
 **Step 3 complete:** sample data is labeled everywhere it appears, one click loads the sample portfolio, and the app runs without yfinance.
+
+---
+
+## 2026-11-30 — Phase 8, Step 4a: Works without Wi-Fi (Bootstrap, plotly.js, and the font bundled)
+
+**Before starting:** Logan committed Step 3b (65a9ef9) and said "please start step 4". Step 4 was split: **4a** offline assets (this entry), **4b** `.env.example` and 404/500 pages.
+
+**Why:** pages loaded Bootstrap from jsDelivr, plotly.js from cdn.plot.ly, and the Inter font from Google Fonts. With no internet a page lost its styling and every chart, which is exactly what could happen in a demo with bad Wi-Fi or on the professor's computer. Loading Google Fonts also sent every visitor's browser to Google.
+
+**What we built**
+- `app/static/vendor/`: Bootstrap 5.3.3 (CSS + JS), plotly.js 3.0.1, and the Inter font (latin characters, one 48 KB variable-weight file) with its license (`inter-LICENSE.txt`, SIL Open Font License, which must travel with the font). 4.8 MB in total.
+- **Each download was checked before it went into the project:** Bootstrap's two files match the integrity hashes already in our layout (checked against Bootstrap's official files in Phase 1B); plotly.js from cdn.plot.ly is byte-for-byte identical to the copy in the npm package `plotly.js-dist-min@3.0.1`; all three keep their MIT license headers; none fetches anything from the internet at runtime. Inter comes from the npm package `@fontsource-variable/inter@5.2.8` (Sept 2025).
+- `base.html`: Google Fonts removed; Bootstrap from `static/vendor/`. The `integrity` attributes were dropped: they protect against a tampered CDN copy, and someone who could change a file inside our own app could change the template too. The tests' fingerprint check covers the files instead.
+- `style.css`: an `@font-face` rule (it tells the browser where to load a font from) for "Inter", so the page and the charts, which ask for Inter by name, keep exactly the same look.
+- `dashboard.html`, `stocks/detail.html`, `market/index.html`: plotly.js from `static/vendor/`.
+- `MODULES.md`: a table of the four bundled files with version, license, source, and how each was checked.
+
+**Testing**
+- `python -m unittest`: **65 tests, all pass.**
+- New tests: nine rendered pages contain no `<script>`/`<link>` pointing at another website, and `style.css` loads no fonts or images from elsewhere; each bundled file is served; each file's **SHA-256 fingerprint** matches the verified download, and the font license is present. **Checking the check:** the pattern finds all 5 outside files in the previous `base.html` (3 Google Fonts lines, 2 Bootstrap lines), catches the `//site.com/file.js` shorthand, and ignores ordinary article links.
+- **Offline screenshots** (headless Chrome forced through a dead proxy, so any internet request fails): the sample dashboard (styling, Inter, allocation bar chart) and the MSFT stock page (1-month price chart) rendered completely.
+
+**Problem found by Logan's test run, and the fix**
+- Logan reported that the test run "did not finish with OK". His captured output did end with `Ran 65 tests … OK`, but it was **1,190 lines long**: almost all expected warnings ("Fetch failed for quote:AAPL … using the bundled sample data"), because the tests deliberately make providers fail hundreds of times. A wall of "Fetch failed" lines looks like failure, and would to the professor too.
+- Fixes in the shared test setup (`tests/__init__.py`): `logging.disable(logging.WARNING)` hides those expected warnings (errors and test failures still show), and a new `close_database()` cleanup closes each test's in-memory database. That removed the remaining `ResourceWarning: unclosed database` lines, which Python 3.13 prints when a database connection is left open.
+- The output is now one dot per test followed by `Ran 65 tests` and `OK`.

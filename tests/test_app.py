@@ -18,7 +18,7 @@ import unittest
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
-from tests import AppTestCase, TestConfig
+from tests import AppTestCase, TestConfig, close_database
 
 PROJECT = Path(__file__).resolve().parent.parent
 
@@ -201,16 +201,66 @@ class FreshDownloadTests(AppTestCase):
         from app import create_app
 
         first = create_app(NoSecretKeyConfig, instance_path=self.instance_dir)
+        self.addCleanup(close_database, first)
         key_file = os.path.join(self.instance_dir, "secret_key")
         self.assertTrue(os.path.exists(key_file))
         self.assertGreaterEqual(len(first.config["SECRET_KEY"]), 32)
 
         second = create_app(NoSecretKeyConfig, instance_path=self.instance_dir)
+        self.addCleanup(close_database, second)
         self.assertEqual(first.config["SECRET_KEY"], second.config["SECRET_KEY"])  # logins survive a restart
 
     def test_key_from_env_is_used_when_present(self):
         self.assertEqual(self.app.config["SECRET_KEY"], "test-only-secret")
         self.assertFalse(os.path.exists(os.path.join(self.instance_dir, "secret_key")))
+
+
+# ---------------------------------------------------------------------------
+# Works without Wi-Fi: every file a page loads comes from the app itself
+# ---------------------------------------------------------------------------
+# SHA-256 fingerprints of the bundled third-party files, recorded when they were
+# downloaded and checked (Bootstrap against its published integrity hashes,
+# plotly.js against a second copy from npm). Any change to a file changes this.
+VENDOR_SHA256 = {
+    "bootstrap.min.css": "3c8f27e6009ccfd710a905e6dcf12d0ee3c6f2ac7da05b0572d3e0d12e736fc8",
+    "bootstrap.bundle.min.js": "0833b2e9c3a26c258476c46266e6877fc75218625162e0460be9a3a098a61c6c",
+    "plotly-3.0.1.min.js": "a32e817bb121e9e89016ce4cee85ee3f1c66f6a6c95c4b53a5f488f77756d7a4",
+    "inter-latin-wght-normal.woff2": "3100e775e8616cd2611beecfa23a4263d7037586789b43f035236a2e6fbd4c62",
+}
+# A <script src> or <link href> pointing at another website (http://, https:// or //).
+EXTERNAL_ASSET = re.compile(r"<(?:script|link)\b[^>]*\b(?:src|href)\s*=\s*[\"'](?:https?:)?//", re.I)
+
+
+class OfflineAssetsTests(AppTestCase):
+
+    def test_pages_load_nothing_from_other_websites(self):
+        self.register_and_login()
+        self.seed_quote("AAPL", price=200, previous_close=195)
+        self.client.post("/portfolio/add", data={"ticker": "AAPL", "shares": "10", "avg_price": "150"})
+        for url in ["/", "/login", "/portfolio/", "/stocks/AAPL", "/news/", "/market/",
+                    "/market/developments", "/research/", "/insights/"]:
+            with self.subTest(url=url):
+                page = self.client.get(url).get_data(as_text=True)
+                self.assertIsNone(EXTERNAL_ASSET.search(page), EXTERNAL_ASSET.search(page))
+        css = (PROJECT / "app/static/css/style.css").read_text(encoding="utf-8")
+        self.assertNotRegex(css, r"url\(\s*[\"']?(?:https?:)?//")  # no web fonts or images from elsewhere
+
+    def test_bundled_files_are_served(self):
+        for name in VENDOR_SHA256:
+            with self.subTest(name=name):
+                response = self.client.get(f"/static/vendor/{name}")
+                self.assertEqual(response.status_code, 200)
+                self.assertGreater(len(response.data), 10_000)
+                response.close()
+
+    def test_bundled_files_are_unchanged(self):
+        import hashlib
+
+        for name, expected in VENDOR_SHA256.items():
+            with self.subTest(name=name):
+                data = (PROJECT / "app/static/vendor" / name).read_bytes()
+                self.assertEqual(hashlib.sha256(data).hexdigest(), expected)
+        self.assertTrue((PROJECT / "app/static/vendor/inter-LICENSE.txt").exists())  # the font's license must travel with it
 
 
 class TimeFormatTests(unittest.TestCase):
