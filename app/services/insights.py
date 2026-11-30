@@ -220,7 +220,13 @@ def _rate_rules() -> dict:
 
 
 def _closes_by_date(ticker: str) -> dict:
-    return {r["t"][:10]: r["c"] for r in (get_history(ticker, "1Y").value or []) if r.get("c")}
+    """Past year's closing prices by date; empty when history is unavailable
+    (provider down and nothing cached), so the answer says "Data unavailable"."""
+    try:
+        rows = get_history(ticker, "1Y").value or []
+    except Exception:  # noqa: BLE001
+        return {}
+    return {r["t"][:10]: r["c"] for r in rows if r.get("c")}
 
 
 def rate_sensitivity(ticker: str, yields: dict) -> Optional[dict]:

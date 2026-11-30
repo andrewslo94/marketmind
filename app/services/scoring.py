@@ -157,8 +157,14 @@ class ScoreCard:
 # Shared context: everything that compares a company with others
 # ---------------------------------------------------------------------------
 def price_stats(ticker: str) -> Optional[dict]:
-    """1-year return, annualized volatility, worst drop from a high, 3-month return."""
-    rows = get_history(ticker, "1Y").value or []
+    """1-year return, annualized volatility, worst drop from a high, 3-month return.
+    None when there isn't enough history, including when the provider can't be
+    reached and nothing is cached (pages then show "Data unavailable")."""
+    try:
+        rows = get_history(ticker, "1Y").value or []
+    except Exception as exc:  # noqa: BLE001 — provider down and nothing cached
+        log.warning("No 1-year history for %s: %s", ticker, exc)
+        return None
     closes = [r["c"] for r in rows if r.get("c")]
     if len(closes) < 120:  # about half a year of trading days
         return None
@@ -537,6 +543,21 @@ def _risks_and_strengths(company, m, cats, ctx):
 # ---------------------------------------------------------------------------
 # Putting it together
 # ---------------------------------------------------------------------------
+def overall_score(cats) -> tuple:
+    """
+    (overall score 0-100, outlook) from the category scores: a weighted
+    average of the categories that have data. A missing category is left
+    out, not counted as zero, so the weights of the others rescale; fewer
+    than MIN_CATEGORIES categories with data gives (None, None).
+    """
+    used = [c for c in cats if c.score is not None]
+    if len(used) < MIN_CATEGORIES:
+        return None, None
+    overall = round(sum(c.weight * c.score for c in used) / sum(c.weight for c in used))
+    outlook = next((label for floor, label in OUTLOOK if overall >= floor), "Negative")
+    return overall, outlook
+
+
 def score_company(company, ctx: Context) -> ScoreCard:
     m = ctx.metrics[company.ticker]
     cats = [_health(company, m, ctx), _industry(company, ctx), _news(company, ctx),
@@ -547,11 +568,8 @@ def score_company(company, ctx: Context) -> ScoreCard:
         if cat.score is None and not cat.note:
             cat.note = "No data for this category."
 
+    overall, outlook = overall_score(cats)
     used = [c for c in cats if c.score is not None]
-    overall = outlook = None
-    if len(used) >= MIN_CATEGORIES:
-        overall = round(sum(c.weight * c.score for c in used) / sum(c.weight for c in used))
-        outlook = next((label for floor, label in OUTLOOK if overall >= floor), "Negative")
 
     risks, strengths = _risks_and_strengths(company, m, cats, ctx)
     record = ctx.records[company.ticker]

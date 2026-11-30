@@ -6,6 +6,7 @@ create_app() builds and configures the Flask app. Using a factory function
 apps for testing and to plug in blueprints, the database, and login later.
 """
 import os
+import secrets
 
 from flask import Flask
 
@@ -13,21 +14,42 @@ from app.extensions import csrf, db, login_manager
 from config import Config
 
 
-def create_app(config_class=Config):
-    # instance_relative_config=True tells Flask the instance/ folder lives at
-    # the project root — that's where the SQLite database goes.
-    app = Flask(__name__, instance_relative_config=True)
-    app.config.from_object(config_class)
+def _load_or_create_secret_key(folder: str) -> str:
+    """
+    Read the key saved in instance/secret_key, or create one the first time.
+    secrets.token_hex(32) gives 64 random hex characters from the operating
+    system's secure random generator. The instance/ folder is git-ignored,
+    so the key never goes to GitHub, and keeping it in a file means logins
+    survive a restart.
+    """
+    path = os.path.join(folder, "secret_key")
+    if os.path.exists(path):
+        with open(path, encoding="utf-8") as f:
+            key = f.read().strip()
+        if key:
+            return key
+    key = secrets.token_hex(32)
+    with open(path, "w", encoding="utf-8") as f:
+        f.write(key)
+    os.chmod(path, 0o600)  # readable only by your user account (Mac/Linux; Windows ignores it)
+    return key
 
-    # Fail fast with a clear message if the secret key is missing.
-    if not app.config.get("SECRET_KEY"):
-        raise RuntimeError(
-            "SECRET_KEY is missing. Make sure the .env file exists in the "
-            "project root and contains a SECRET_KEY=... line."
-        )
+
+def create_app(config_class=Config, instance_path=None):
+    # instance_relative_config=True tells Flask the instance/ folder lives at
+    # the project root — that's where the SQLite database goes. Tests pass
+    # their own temporary folder as instance_path so they never touch it.
+    app = Flask(__name__, instance_relative_config=True, instance_path=instance_path)
+    app.config.from_object(config_class)
 
     # Create the instance/ folder if it doesn't exist yet (SQLite DB lives here).
     os.makedirs(app.instance_path, exist_ok=True)
+
+    # The secret key signs the login cookie. It normally comes from .env; a
+    # fresh download of the project has no .env, so make one instead of
+    # refusing to start.
+    if not app.config.get("SECRET_KEY"):
+        app.config["SECRET_KEY"] = _load_or_create_secret_key(app.instance_path)
 
     # Attach the extensions (created in app/extensions.py) to this app.
     db.init_app(app)

@@ -87,7 +87,10 @@ def et_time(value: datetime) -> str:
     if value is None:
         return "time unavailable"
     local = value.astimezone(ET)
-    return local.strftime("%b %d, %-I:%M %p ET")
+    # 12-hour clock without a leading zero ("4:00", not "04:00"). The "%-I"
+    # shortcut does this on Mac and Linux but raises an error on Windows.
+    hour = local.hour % 12 or 12
+    return f"{local:%b %d}, {hour}:{local:%M %p} ET"
 
 
 # ---------- Helpers ----------
