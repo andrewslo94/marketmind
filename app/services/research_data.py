@@ -43,11 +43,17 @@ from functools import lru_cache
 from typing import Optional
 
 import requests
-import yfinance as yf
 from flask import current_app
 
 from app.services.cache import CacheResult, get_or_fetch
 from app.services.topic_map import SECTORS
+
+# yfinance is optional (see market_data.py and MODULES.md). Without it,
+# statements FMP doesn't cover come from saved copies or the sample data.
+try:
+    import yfinance as yf
+except ImportError:  # not installed
+    yf = None
 
 log = logging.getLogger(__name__)
 
@@ -208,6 +214,8 @@ YAHOO_ROWS = {
 
 
 def _from_yahoo(ticker: str) -> dict:
+    if yf is None:
+        raise FundamentalsError(f"Yahoo Finance statements unavailable for {ticker}: yfinance is not installed")
     try:
         t = yf.Ticker(ticker)
         frames = {"income": t.income_stmt, "balance": t.balance_sheet, "cash": t.cashflow}

@@ -622,3 +622,24 @@ Phase 1 complete.
   - Load button: shown on an empty portfolio; loads 7 holdings with the CSV's exact prices, dates, and "Sample portfolio" notes; keeps the user's own AAPL (3 shares at $100) and adds the other 6; a second click adds nothing; needs a login, refuses GET (405), and refuses a POST without a CSRF token (400).
 - Headless-Chrome screenshots of the empty dashboard, the loaded sample portfolio in sample mode, and the AAPL page: banner, button, explanation, and "at that time" all render as intended.
 - The real database was unchanged.
+
+---
+
+## 2026-11-30 — Phase 8, Step 3b: yfinance is optional (Step 3 complete)
+
+**Before starting:** Logan committed 3a (b6447f1) and said "please start step 3b". No install.
+
+**Why:** the professor may approve Flask but not yfinance, which would mean "import yfinance" fails on his computer. Before this step that one missing module would have stopped the whole app from starting.
+
+**What we built**
+- `app/services/market_data.py` and `app/services/research_data.py`: `import yfinance` is wrapped in `try/except ImportError`; when it fails, `yf = None`. Every Yahoo call first checks this and raises the module's normal error ("yfinance is not installed, so live Yahoo Finance data is unavailable"). The existing fallbacks then take over: this computer's saved copy, else the bundled sample data with its label. Both call sites were already inside `try` blocks, so without this the fallback would technically have worked, but the reason would have read `'NoneType' object has no attribute 'Ticker'`.
+- `tests/__init__.py`: the tests block yfinance only if it's installed (`importlib.util.find_spec` checks without importing), so the test suite also runs without it.
+- `MODULES.md`: the yfinance fallback is now described as done and tested; the table no longer implies vaderSentiment already has a fallback (it would be bundled if needed); and an honest note: until `requests` is replaced in Step 5a, the app still imports it, and today it arrives as part of yfinance.
+
+**Testing**
+- `python -m unittest`: **62 tests, all pass** (about 21 seconds).
+- **A separate Python process where `import yfinance` really fails** (`sys.modules["yfinance"] = None`): the app starts, loads the sample portfolio, and 9 pages (dashboard, stock page and chart data, News, Markets, Developments, Research list and a company page, Insights) all return 200. A test inside the normal process can't prove this, because yfinance is already loaded there.
+- With yfinance switched off: the reason recorded for a quote and for Yahoo statements says "yfinance is not installed"; AAPL (in the sample data) is verified when added; TSLA (not in it) is saved with the "Could not verify" warning.
+- Live check after the change (one Yahoo quote + one history call, in-memory database): AAPL $355.89 from a few minutes earlier, 21 days of history, not marked as sample. The live path still works.
+
+**Step 3 complete:** sample data is labeled everywhere it appears, one click loads the sample portfolio, and the app runs without yfinance.

@@ -19,6 +19,7 @@ AppTestCase below is the shared starting point. A test class that
 inherits from it gets self.app (a fresh MarketMind) and self.client (a
 pretend browser that sends requests to it without starting a server).
 """
+import importlib.util
 import tempfile
 import unittest
 from unittest import mock
@@ -26,6 +27,8 @@ from unittest import mock
 from config import Config
 
 NETWORK_BLOCKED = OSError("network blocked in tests")
+# find_spec looks for a module without importing it: None means not installed.
+HAVE_YFINANCE = importlib.util.find_spec("yfinance") is not None
 
 
 class TestConfig(Config):
@@ -64,8 +67,12 @@ class AppTestCase(unittest.TestCase):
 
         # 1. Block the internet. getaddrinfo/connect cover anything that uses
         #    Python's own sockets (requests, urllib); yfinance talks to Yahoo
-        #    through a C library, so its entry point is blocked directly.
-        for target in ("socket.getaddrinfo", "socket.socket.connect", "yfinance.Ticker"):
+        #    through a C library, so its entry point is blocked directly
+        #    (when it's installed: the tests also run without it).
+        targets = ["socket.getaddrinfo", "socket.socket.connect"]
+        if HAVE_YFINANCE:
+            targets.append("yfinance.Ticker")
+        for target in targets:
             patcher = mock.patch(target, side_effect=NETWORK_BLOCKED)
             patcher.start()
             self.addCleanup(patcher.stop)

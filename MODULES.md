@@ -2,14 +2,14 @@
 
 The course guarantees the Python standard library, pandas, and seaborn. This file lists every other module MarketMind uses, what it does, why the standard library can't do the job, and what happens if it isn't approved.
 
-**Status (2026-11-29):** approval for the three modules below is being requested in class on Tuesday, December 1, 2026. The six modules under "Being removed" are still in the code today. They are being replaced with standard-library code, and this file is updated as each one goes.
+**Status (2026-11-30):** approval for the three modules below is being requested in class on Tuesday, December 1, 2026. yfinance is already optional. The six modules under "Being removed" are still in the code today. They are being replaced with standard-library code, and this file is updated as each one goes.
 
 ## Summary
 
 | Group | Modules | Needed to run the app? |
 |---|---|---|
 | Required | **Flask** | Yes |
-| Optional (live data) | **yfinance**, **vaderSentiment** | No. Without them the app uses bundled, clearly labeled sample data |
+| Optional (live data) | **yfinance**, **vaderSentiment** | No. Without yfinance the app uses bundled, clearly labeled sample data (done and tested); vaderSentiment can be bundled into the project instead of installed (if needed) |
 | Already guaranteed | pandas, the standard library | — |
 | Being removed | python-dotenv, requests, Flask-SQLAlchemy, Flask-Login, Flask-WTF + WTForms, email-validator | No, after the replacement |
 | Not Python modules | Bootstrap, plotly.js (run in the browser) | Bundled as static files, nothing to install |
@@ -32,7 +32,8 @@ Tests use the standard library's `unittest`, so no test framework needs installi
 - **What it does here:** delayed stock, index, and commodity quotes; price history for the charts; company statements for the companies the free Financial Modeling Prep plan doesn't cover.
 - **Why no standard-library alternative:** Yahoo Finance has no official public API. Its endpoints need a cookie handshake and change without notice. yfinance is the maintained open-source library that handles this. Calling the endpoints directly with `urllib` would break whenever Yahoo changes them.
 - **Installs automatically with it:** requests, curl_cffi, lxml, beautifulsoup4, peewee, protobuf, websockets, platformdirs, pytz (and numpy, which pandas already needs).
-- **If not installed:** prices and charts come from the bundled snapshot of real past data, labeled "Sample data — snapshot from &lt;date&gt;". *(This fallback is being built.)*
+- **If not installed:** prices, charts, and the statements Yahoo would supply come from the bundled snapshot of real past data, and every such page is labeled "Sample data · Snapshot from &lt;date&gt;, not live". A stock outside the sample data can still be added to a portfolio, with a "could not verify" warning. The automated tests check this by starting the app in a Python process where yfinance can't be imported and opening every page.
+- **Note:** until `requests` is replaced (see "Being removed"), MarketMind's own code still imports it. Today `requests` is installed along with yfinance, so without yfinance it has to be installed on its own until then.
 
 ### vaderSentiment 3.3.2 — sentiment word list (MIT)
 - **What it does here:** the published VADER word list (about 7,500 words with sentiment scores from Hutto & Gilbert, 2014) and its rules for negation ("not good") and intensifiers ("very good"). MarketMind adds about 170 finance terms on top (`app/services/sentiment.py`) and shows which words produced each label.

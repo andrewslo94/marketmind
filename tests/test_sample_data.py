@@ -11,16 +11,23 @@ MarketMind run with no API keys and no internet connection.
                        pages without any don't
     Load button        "Load sample portfolio" adds the holdings, never
                        overwrites the user's own, and needs login + POST + CSRF
+    Without yfinance   the app starts and every page works if yfinance isn't
+                       installed (yfinance is optional; see MODULES.md)
 
 Run:  python -m unittest tests.test_sample_data -v
 """
 import json
 import os
+import subprocess
+import sys
 import unittest
 from datetime import date, datetime, timezone
+from pathlib import Path
 from unittest import mock
 
 from tests import AppTestCase
+
+PROJECT = Path(__file__).resolve().parent.parent
 
 FAKE_SNAPSHOT = {
     "meta": {"created_at": "2026-11-27T22:00:00+00:00"},
@@ -331,6 +338,73 @@ class LoadSamplePortfolioTests(AppTestCase):
         self.app.config["WTF_CSRF_ENABLED"] = True
         self.assertEqual(self.client.post("/portfolio/load-sample").status_code, 400)  # no CSRF token
         self.assertEqual(self.holdings(), {})
+
+
+# ---------------------------------------------------------------------------
+# Without yfinance (it's optional): the professor may not install it
+# ---------------------------------------------------------------------------
+# Runs in a separate Python process, where `import yfinance` really fails
+# (sys.modules["yfinance"] = None makes Python treat it as not installed), so
+# this proves the app can START without it, not just run with it switched off.
+NO_YFINANCE_SCRIPT = r'''
+import json, sys, tempfile
+sys.modules["yfinance"] = None
+from tests import TestConfig
+from app import create_app
+from app.services import market_data, research_data
+app = create_app(TestConfig, instance_path=tempfile.mkdtemp())
+c = app.test_client()
+c.post("/register", data={"username": "prof", "email": "prof@example.com",
+                          "password": "password123", "confirm_password": "password123"})
+c.post("/login", data={"username": "prof", "password": "password123"})
+c.post("/portfolio/load-sample")
+urls = ["/portfolio/", "/stocks/AAPL", "/stocks/AAPL/history.json?range=1Y", "/news/", "/market/",
+        "/market/developments", "/research/", "/research/NVDA", "/insights/"]
+print(json.dumps({"yfinance_missing": market_data.yf is None and research_data.yf is None,
+                  "pages": {url: c.get(url).status_code for url in urls}}))
+'''
+
+
+class WithoutYfinanceTests(AppTestCase):
+    use_sample_data = True
+
+    def setUp(self):
+        super().setUp()
+        from app.services import market_data, research_data
+
+        for module in (market_data, research_data):  # as if it weren't installed
+            patcher = mock.patch.object(module, "yf", None)
+            patcher.start()
+            self.addCleanup(patcher.stop)
+
+    def test_app_starts_and_every_page_loads(self):
+        result = subprocess.run([sys.executable, "-c", NO_YFINANCE_SCRIPT], cwd=PROJECT,
+                                capture_output=True, text=True, timeout=180)
+        self.assertEqual(result.returncode, 0, result.stderr[-3000:])
+        report = json.loads(result.stdout.strip().splitlines()[-1])
+        self.assertTrue(report["yfinance_missing"])
+        self.assertEqual({url: s for url, s in report["pages"].items() if s != 200}, {})
+
+    def test_the_reason_is_clear(self):
+        from app.services.market_data import get_quote
+        from app.services.research_data import get_fundamentals
+
+        with self.app.app_context():
+            quote = get_quote("AAPL")  # from the sample data, with the reason recorded
+            statements = get_fundamentals("NEE")  # FMP has no key here, and Yahoo needs yfinance
+        self.assertTrue(quote.sample)
+        self.assertIn("yfinance is not installed", quote.error)
+        self.assertIn("yfinance is not installed", statements.error)
+
+    def test_adding_holdings(self):
+        self.register_and_login()
+
+        def add(ticker):
+            return self.client.post("/portfolio/add", data={"ticker": ticker, "shares": "1", "avg_price": "10"},
+                                    follow_redirects=True).get_data(as_text=True)
+
+        self.assertNotIn("Could not verify", add("AAPL"))  # the sample data knows AAPL
+        self.assertIn("Could not verify TSLA", add("TSLA"))  # unknown here: saved, with a warning
 
 
 if __name__ == "__main__":

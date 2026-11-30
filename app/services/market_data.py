@@ -28,11 +28,20 @@ from datetime import datetime, timezone
 from typing import Optional
 
 import pandas as pd
-import yfinance as yf
 
 from app.services.cache import CacheResult, get_or_fetch
 
+# yfinance is optional (see MODULES.md). Without it there is no live Yahoo
+# data, and the cache falls back to this computer's saved copies or the
+# bundled sample data, exactly as if Yahoo couldn't be reached.
+try:
+    import yfinance as yf
+except ImportError:  # not installed
+    yf = None
+
 log = logging.getLogger(__name__)
+
+YFINANCE_MISSING = "yfinance is not installed, so live Yahoo Finance data is unavailable"
 
 SOURCE = "Yahoo Finance (via yfinance)"
 
@@ -61,6 +70,13 @@ MARKET_QUOTE_TYPES = {"INDEX", "FUTURE"}
 
 class MarketDataError(Exception):
     """Raised when the provider can't be reached or returns garbage."""
+
+
+def _yahoo():
+    """The yfinance module, or MarketDataError if it isn't installed."""
+    if yf is None:
+        raise MarketDataError(YFINANCE_MISSING)
+    return yf
 
 
 # ---------- small helpers ----------
@@ -94,8 +110,9 @@ def _fetch_quote(ticker: str, allowed_types=SUPPORTED_QUOTE_TYPES) -> Optional[d
     one of allowed_types), a quote dict when it is known, and raises
     MarketDataError on provider trouble.
     """
+    yahoo = _yahoo()
     try:
-        yt = yf.Ticker(ticker)
+        yt = yahoo.Ticker(ticker)
         info = yt.info or {}
     except Exception as exc:  # network error, rate limit, etc.
         raise MarketDataError(f"Provider error for {ticker}: {exc}") from exc
@@ -190,8 +207,9 @@ def ticker_exists(ticker: str) -> Optional[bool]:
 # ---------- price history ----------
 def _fetch_history(ticker: str, period: str, interval: str) -> list[dict]:
     """One real call. Returns rows as plain dicts so they can be cached as JSON."""
+    yahoo = _yahoo()
     try:
-        df = yf.Ticker(ticker).history(period=period, interval=interval, auto_adjust=True)
+        df = yahoo.Ticker(ticker).history(period=period, interval=interval, auto_adjust=True)
     except Exception as exc:
         raise MarketDataError(f"Provider error for {ticker} history: {exc}") from exc
 
