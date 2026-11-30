@@ -42,3 +42,10 @@ class Config:
     # Financial Modeling Prep: company statements. Free plan: 250 calls/day,
     # fixed list of covered symbols (others fall back to Yahoo statements).
     FMP_API_KEY = os.environ.get("FMP_API_KEY")
+
+    # --- Sample data (data/sample/, see app/services/sample_data.py) ---
+    # auto:   live data; the bundled sample data fills in when a provider fails
+    #         (no key, no internet) and nothing is saved on this computer.
+    # sample: the bundled sample data first, e.g. for a demo without Wi-Fi.
+    # live:   never use the sample data.
+    DATA_MODE = os.environ.get("DATA_MODE", "auto").strip().lower()

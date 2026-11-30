@@ -563,3 +563,36 @@ Phase 1 complete.
 - **Regression on real data** (a copy of the real database, internet blocked, copy deleted afterwards): all 64 research scores recalculated **identical** to the saved Nov 24 batch, confirming the `overall_score` move changed nothing. Portfolio, stock, News, Markets, Developments, Research, and Insights pages all returned 200 with a realistic six-stock portfolio; times read like "Nov 24, 4:03 PM ET".
 - The real `instance/` folder was unchanged after every run.
 - Limitation: there's no Windows computer here, so the Windows fix is checked by the format test and the source scan, not by running on Windows. The clean-install test in Step 6 should include Windows if possible.
+
+---
+
+## 2026-11-30 — Phase 8, Step 2: Bundled sample data (a snapshot of real data) and DATA_MODE
+
+**Before starting:** Logan committed Steps 0 and 1 (68f73f3, dc16118) and said "start step 2 please". No install.
+
+**What we built**
+- `data/sample/portfolio.csv`: a hypothetical investor with 7 holdings (AAPL, MSFT, SPY, JPM, JNJ, XOM, NEE). The share counts were chosen for the demo (Apple about 25% and Technology about 40% of the value, so the risk rules have something to flag). **Each purchase price is the stock's actual closing price on its purchase date** from Yahoo Finance, not dividend-adjusted (adjusted prices differed by 1–3%), so no number is invented. Notes at the top of the file say so.
+- `app/services/sample_data.py`: reads `data/sample/snapshot.json` (`lookup`, `info`), reads the sample portfolio (`load_portfolio`), lists every page a visitor can open (`page_urls`), and builds a new snapshot (`export`).
+- `app/services/cache.py`: when a provider fails and this computer has no saved copy, the snapshot's copy is used **as a last resort**, marked `sample=True` and `stale=True` with its real fetch time. The saved research-score batch (`peek`) does the same. New `stored_keys()`.
+- `config.py`: `DATA_MODE` = `auto` (default: live, sample data only as a last resort) · `sample` (snapshot first, for a demo without Wi-Fi) · `live` (never the snapshot).
+- `app/cli.py`: **`flask --app run export-sample`**.
+- `tests/__init__.py`: the older tests now run without the snapshot, so "no data" still means none. `tests/test_sample_data.py`: 15 new tests.
+
+**Design decisions**
+- **The export visits the pages instead of following a hand-written list of data items.** It builds a temporary MarketMind with an empty in-memory database and `DATA_MODE=live`, calculates the research scores, logs in as a temporary sample investor, adds the sample portfolio, opens every page and chart range, and saves exactly what was fetched. A list could silently fall out of date when a page changes. Because the database starts empty, every entry was fetched in that run, the new snapshot can never quietly contain the old one, and the real database is never touched.
+- **In sample mode, items missing from the snapshot go the normal way** (local cache, then provider) instead of raising a new kind of error. Three places in the code catch only the news or FRED error types, so a new error type would have crashed them.
+- News for companies outside the sample portfolio is cut to the 8 articles a research page shows (smaller file, less republished text). The holdings keep all of theirs.
+- The file is valid JSON with one item per line, so a single item can be found with a text search, and the description ("NOT live", sources, dates) sits at the top.
+
+**Result of the first export:** 350 items, 4.5 MB, in 187 seconds: 65 quotes, 130 price histories (every chart range for the 7 holdings, 1 year for all 64 research companies, the index chart ranges, and the 10-year yield), 66 news lists, statements for 64 companies, 17 market instruments, 7 FRED series, and the research-score batch. All of it was fetched within 3 minutes on Nov 30 (10:30–10:33 AM ET), and every page opened without errors.
+
+**Testing**
+- `python -m unittest`: **50 tests, all pass** in about 8 seconds.
+- The fallback rules, using a small fake snapshot: live data wins when the provider works; the sample is used when it fails and nothing is saved (keeping its real date, never "now"); this computer's own saved copy comes before the sample; nothing anywhere raises the provider's error; sample mode serves the sample first and still fetches what it lacks; live mode never uses it; the saved score batch falls back to it.
+- **Coverage:** with the internet blocked and no keys, the sample investor opens all 120 pages and chart addresses in sample mode and again with default settings. Every one loads, every chart has points, and zero items are missing. **Checking the check:** deleting one chart range from the snapshot made this test fail and name the exact address (`/stocks/AAPL/history.json?range=1D returned 503`).
+- The snapshot contains none of the `.env` keys (compared with the real values on this Mac) and no `apikey=` / `token=` text.
+- The real database was unchanged (last modified Nov 24).
+
+**Notes**
+- Until Step 3 adds the labels, sample prices appear under the dashboard's amber note "Provider unreachable: showing the last cached prices", with their real times. That's honest, but it doesn't yet say "Sample data".
+- This snapshot was taken during trading hours, so "today's change" and the 1-day chart cover only the first hour. **Re-run `export-sample` after 4 PM ET on a weekday close to submission.** Each export fetches all 64 companies' statements fresh (about 116 of FMP's 250 free daily calls in Phase 6A's equivalent run), so don't run it twice in one day.

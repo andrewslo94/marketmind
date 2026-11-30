@@ -1,0 +1,12 @@
+# MarketMind SAMPLE PORTFOLIO: a hypothetical investor, used for demos and for testing without API keys.
+# Share counts were chosen for the demo (about 25% in one stock and 40% in Technology, so the risk rules have something to flag).
+# Each avg_price is the stock's actual closing price on purchase_date from Yahoo Finance (not adjusted for later dividends),
+# so no price here is made up. Lines starting with # are notes and are skipped when the file is read.
+ticker,shares,avg_price,purchase_date,notes
+AAPL,25,227.48,2025-03-10,Sample portfolio
+MSFT,12,479.14,2025-06-16,Sample portfolio
+SPY,8,581.39,2025-01-13,Sample portfolio
+JPM,15,292.91,2025-09-08,Sample portfolio
+JNJ,14,188.41,2025-11-10,Sample portfolio
+XOM,20,151.21,2026-02-09,Sample portfolio
+NEE,35,92.30,2026-04-13,Sample portfolio

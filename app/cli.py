@@ -7,6 +7,7 @@ Run from the project folder with the virtual environment active:
     flask --app run refresh-fundamentals AAPL NEE   # just these
     flask --app run research-scores                 # Research Confidence Score, ranked
     flask --app run research-scores --explain NVDA  # every rule and point for one company
+    flask --app run export-sample                   # rebuild the bundled sample data (data/sample/)
 
 It loads company statements into the cache (Financial Modeling Prep where
 the free plan covers the company, Yahoo Finance otherwise) and prints what
@@ -35,6 +36,22 @@ def _billions(v):
 
 
 def register_cli(app) -> None:
+    @app.cli.command("export-sample")
+    @click.option("--news-pause", default=1.1, show_default=True,
+                  help="Seconds between fresh Finnhub calls (its free plan allows 60 a minute).")
+    def export_sample(news_pause):
+        """Fetch fresh data for every page and save it as the bundled sample data (data/sample/snapshot.json)."""
+        from app.services import sample_data
+
+        click.echo("Building data/sample/snapshot.json from fresh provider data. Your own database is not touched.")
+        summary = sample_data.export(echo=click.echo, news_pause=news_pause)
+        click.echo(f"\nSaved {summary['entries']} items ({summary['size_kb']:,} KB) in {summary['seconds']}s.")
+        click.echo("By type: " + ", ".join(f"{k} {v}" for k, v in summary["counts"].items()))
+        click.echo(f"Fetched between {summary['fetched_between'][0][:16]} and {summary['fetched_between'][1][:16]} UTC.")
+        if summary["failed_pages"]:
+            click.echo("Pages that did not load fully: " + ", ".join(summary["failed_pages"]))
+        click.echo("Next: run `python -m unittest` to check the new snapshot covers every page.")
+
     @app.cli.command("refresh-fundamentals")
     @click.argument("tickers", nargs=-1)
     def refresh_fundamentals(tickers):

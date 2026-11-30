@@ -33,6 +33,7 @@ class TestConfig(Config):
 
     TESTING = True  # errors raise inside the test instead of becoming a 500 page
     SECRET_KEY = "test-only-secret"
+    DATA_MODE = "auto"  # whatever .env says
     SQLALCHEMY_DATABASE_URI = "sqlite:///:memory:"
     WTF_CSRF_ENABLED = False  # the pretend browser doesn't carry CSRF tokens
     FINNHUB_API_KEY = None
@@ -47,10 +48,19 @@ class AppTestCase(unittest.TestCase):
     # keep one open: Flask-Login would then remember the logged-in user
     # between requests.
     push_app_context = False
+    # Tests run without the bundled sample data (data/sample/), so "no data"
+    # really means none. Sample-data tests set this to True.
+    use_sample_data = False
 
     def setUp(self):
         from app import create_app
-        from app.services import cache
+        from app.services import cache, sample_data
+
+        if not self.use_sample_data:
+            patcher = mock.patch.object(sample_data, "_snapshot", sample_data.EMPTY)
+            patcher.start()
+            self.addCleanup(patcher.stop)
+        sample_data.misses.clear()
 
         # 1. Block the internet. getaddrinfo/connect cover anything that uses
         #    Python's own sockets (requests, urllib); yfinance talks to Yahoo
