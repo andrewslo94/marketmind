@@ -17,6 +17,7 @@ from app.forms import HoldingForm
 from app.models import Holding
 from app.services.market_data import SOURCE, get_quote, normalize_ticker
 from app.services.portfolio_calc import allocation_chart_data, build_portfolio
+from app.services.sample_data import load_portfolio
 
 portfolio_bp = Blueprint("portfolio", __name__, url_prefix="/portfolio")
 
@@ -190,6 +191,36 @@ def delete_holding(holding_id: int):
     db.session.delete(holding)
     db.session.commit()
     flash(f"Removed {ticker} from your portfolio.", "info")
+    return redirect(url_for("portfolio.dashboard"))
+
+
+# One click to try MarketMind with the sample investor's holdings
+# (data/sample/portfolio.csv). POST-only with a CSRF token, like delete.
+@portfolio_bp.route("/load-sample", methods=["POST"])
+@login_required
+def load_sample():
+    try:
+        rows = load_portfolio()
+    except (OSError, ValueError, KeyError):
+        flash("The sample portfolio file (data/sample/portfolio.csv) is missing or unreadable.", "danger")
+        return redirect(url_for("portfolio.dashboard"))
+
+    held = {h.ticker for h in Holding.query.filter_by(user_id=current_user.id)}
+    added = []
+    for row in rows:
+        if row["ticker"] in held:  # never overwrite the user's own holding
+            continue
+        db.session.add(Holding(user_id=current_user.id, ticker=row["ticker"], shares=row["shares"],
+                               avg_price=row["avg_price"], purchase_date=row["purchase_date"], notes=row["notes"]))
+        added.append(row["ticker"])
+    db.session.commit()
+
+    if added:
+        flash(f"Loaded the sample portfolio: {len(added)} hypothetical holdings ({', '.join(added)}). "
+              "Each purchase price is that stock's actual closing price on its purchase date. "
+              "Edit or remove them like any holding.", "success")
+    else:
+        flash("You already hold every stock in the sample portfolio, so nothing was added.", "info")
     return redirect(url_for("portfolio.dashboard"))
 
 

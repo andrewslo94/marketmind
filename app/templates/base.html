@@ -107,6 +107,20 @@
     <!-- ===== Page content: each page fills in this block ===== -->
     <main class="flex-grow-1 py-5">
         <div class="container">
+            {# Site-wide label whenever this page shows bundled sample data
+               (data/sample/). sample_notice comes from routes/main.py. #}
+            {% if sample_notice %}
+            <div class="mm-data-note is-warn mb-4" role="note">
+                <span class="badge text-bg-warning">Sample data</span>
+                <span><strong>Snapshot from {{ sample_notice.date }}, not live.</strong>
+                    {% if sample_notice.mode == "sample" %}Sample-data mode is on (<code>DATA_MODE=sample</code>),
+                    so data on this page comes from MarketMind's bundled sample data:
+                    {% else %}A data provider couldn't be reached from this computer or has no API key here,
+                    so some data on this page comes from MarketMind's bundled sample data:
+                    {% endif %}a saved copy of real data from that date. Each item keeps its original time.</span>
+            </div>
+            {% endif %}
+
             <!-- Flash messages: one-time notices set by routes with flash().
                  The category (success / danger / warning / info) picks the color. -->
             {% with messages = get_flashed_messages(with_categories=true) %}

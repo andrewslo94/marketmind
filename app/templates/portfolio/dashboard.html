@@ -18,7 +18,7 @@
     <span>Source: {{ source }}.</span>
     {% if s.latest_market_time %}
         <span>Latest quote time {{ s.latest_market_time|et_time }}
-            ({{ "market open" if s.market_state == "REGULAR" else "market " ~ (s.market_state or "status unknown")|lower }}).</span>
+            ({{ "market open" if s.market_state == "REGULAR" else "market " ~ (s.market_state or "status unknown")|lower }}{% if sample_notice or s.any_stale %} at that time{% endif %}).</span>
     {% endif %}
     {% if s.latest_fetch %}
         <span>Refreshed from provider {{ s.latest_fetch|et_time }}{% if s.oldest_fetch and s.oldest_fetch != s.latest_fetch %} (oldest {{ s.oldest_fetch|et_time }}){% endif %}; quotes are cached for 15 minutes.</span>
@@ -168,7 +168,18 @@
 <div class="mm-card text-center py-5">
     <h2 class="h5 mb-2">No holdings yet</h2>
     <p class="mm-muted mb-4">Add the stocks you own to start tracking your portfolio.</p>
-    <a class="btn btn-success" href="{{ url_for('portfolio.add_holding') }}">Add your first holding</a>
+    <div class="d-flex flex-wrap justify-content-center gap-2">
+        <a class="btn btn-success" href="{{ url_for('portfolio.add_holding') }}">Add your first holding</a>
+        <form method="post" action="{{ url_for('portfolio.load_sample') }}">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <button type="submit" class="btn btn-outline-light">Load sample portfolio</button>
+        </form>
+    </div>
+    <p class="mm-muted small mt-3 mb-0">
+        Just looking around? The sample portfolio adds 7 hypothetical holdings (Apple, Microsoft, an S&amp;P 500 fund,
+        JPMorgan, Johnson &amp; Johnson, ExxonMobil, NextEra), each bought at its real closing price on a past date.
+        You can edit or remove them afterwards.
+    </p>
 </div>
 {% endif %}
 {% endblock %}

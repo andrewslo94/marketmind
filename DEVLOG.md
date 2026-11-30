@@ -596,3 +596,29 @@ Phase 1 complete.
 **Notes**
 - Until Step 3 adds the labels, sample prices appear under the dashboard's amber note "Provider unreachable: showing the last cached prices", with their real times. That's honest, but it doesn't yet say "Sample data".
 - This snapshot was taken during trading hours, so "today's change" and the 1-day chart cover only the first hour. **Re-run `export-sample` after 4 PM ET on a weekday close to submission.** Each export fetches all 64 companies' statements fresh (about 116 of FMP's 250 free daily calls in Phase 6A's equivalent run), so don't run it twice in one day.
+
+---
+
+## 2026-11-30 — Phase 8, Step 3a: "Sample data" labels and the "Load sample portfolio" button
+
+**Before starting:** Logan confirmed the Step 2 tests passed, committed it (392d760), and said "please start step 3". Step 3 was split to keep each step around 4–5 files: **3a** labels + button (this entry), **3b** making yfinance optional.
+
+**What we built**
+- **A site-wide "Sample data" banner.** When the cache hands out bundled sample data, it records that in `g` (Flask's per-request scratch space). A *context processor* in `routes/main.py` (a function Flask runs just before drawing any page, to add values the templates can use) then gives `base.html` the snapshot's date. Every page that shows any sample data gets an amber banner at the top: **"Sample data · Snapshot from Nov 30, 2026, not live."** It also gives the reason: sample-data mode is on, or a provider couldn't be reached or has no key on this computer. Pages without sample data (Home, the add form, or pages with only live or locally saved data) get no banner.
+- **`stale` and `sample` now mean different things** (`cache.py`): `stale=True` only when a provider was tried and failed. In `DATA_MODE=sample` no provider is asked, so the six pages' "Provider unreachable" notes no longer appear there (they would have been false). The banner carries the label instead. This avoided editing six templates.
+- **"(market open at that time)"** on the dashboard and stock page whenever the data is saved rather than fresh. The snapshot was taken while the market was open, and plain "(market open)" read as if it were open now.
+- **"Load sample portfolio"** (`POST /portfolio/load-sample`), shown on an empty dashboard next to "Add your first holding", with a sentence saying what it adds. It adds the 7 holdings from `data/sample/portfolio.csv` (labeled "Sample portfolio" in each row's notes), **never overwrites a stock the user already holds**, and on a second click says nothing was added. It is POST-only with a CSRF token, like delete, so a link or image tag can't trigger it.
+
+**Problems and fixes**
+- A test expected the apostrophe in "couldn't" to be escaped as `&#39;`. Jinja only escapes *variables* (like flash messages), not text written directly into a template. The test was corrected; the page was right.
+
+**Testing**
+- `python -m unittest`: **59 tests, all pass** (about 15 seconds).
+- New tests:
+  - The banner appears offline with default settings (with its reason, and "Provider unreachable" is true there).
+  - In sample mode: banner present, no "Provider unreachable", and "at that time" on the dashboard and stock page.
+  - **Every HTML page that shows data is labeled** (all of `page_urls` except Home and the add form).
+  - No banner when this computer has its own fresh prices.
+  - Load button: shown on an empty portfolio; loads 7 holdings with the CSV's exact prices, dates, and "Sample portfolio" notes; keeps the user's own AAPL (3 shares at $100) and adds the other 6; a second click adds nothing; needs a login, refuses GET (405), and refuses a POST without a CSRF token (400).
+- Headless-Chrome screenshots of the empty dashboard, the loaded sample portfolio in sample mode, and the AAPL page: banner, button, explanation, and "at that time" all render as intended.
+- The real database was unchanged.

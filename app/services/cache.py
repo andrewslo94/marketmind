@@ -30,6 +30,8 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from typing import Any, Callable, Optional
 
+from flask import g, has_app_context
+
 from app.extensions import db
 from app.models import CacheEntry
 from app.services import sample_data
@@ -91,14 +93,21 @@ def _write_db(key: str, value: Any, fetched_at: datetime) -> None:
     db.session.commit()
 
 
-def _sample(key: str, reason: str) -> Optional[CacheResult]:
-    """The bundled sample data's copy of `key`, or None if it has none.
-    stale=True because it is a saved copy from an earlier date."""
+def _sample(key: str, reason: str, provider_failed: bool) -> Optional[CacheResult]:
+    """
+    The bundled sample data's copy of `key`, or None if it has none.
+    stale=True only when a provider was tried and failed (pages then say
+    "Provider unreachable"); in sample mode no provider was asked. Either way
+    sample=True, and the page gets a site-wide "Sample data" label: g (Flask's
+    per-request scratch space) remembers that this page used sample data.
+    """
     found = sample_data.lookup(key)
     if found is None:
         return None
+    if has_app_context():
+        g.sample_data_used = True
     value, fetched_at = found
-    return CacheResult(value, fetched_at, from_cache=True, stale=True, error=reason, sample=True)
+    return CacheResult(value, fetched_at, from_cache=True, stale=provider_failed, error=reason, sample=True)
 
 
 def get_or_fetch(key: str, ttl_seconds: int, fetch: Callable[[], Any]) -> CacheResult:
@@ -113,7 +122,7 @@ def get_or_fetch(key: str, ttl_seconds: int, fetch: Callable[[], Any]) -> CacheR
     """
     # 0. Sample-data mode: the bundled snapshot first, for anything it holds.
     if sample_data.preferred():
-        result = _sample(key, SAMPLE_MODE_NOTE)
+        result = _sample(key, SAMPLE_MODE_NOTE, provider_failed=False)
         if result is not None:
             return result
 
@@ -141,7 +150,7 @@ def get_or_fetch(key: str, ttl_seconds: int, fetch: Callable[[], Any]) -> CacheR
                 fallback[0], fallback[1], from_cache=True, stale=True, error=str(exc)
             )
         # 4. Last resort: the bundled sample data (a real copy from an earlier date).
-        result = _sample(key, str(exc))
+        result = _sample(key, str(exc), provider_failed=True)
         if result is not None:
             log.warning("Fetch failed for %s (%s); using the bundled sample data.", key, exc)
             return result
@@ -168,7 +177,7 @@ def peek(key: str) -> Optional[CacheResult]:
     """The stored value however old it is; else the bundled sample data's copy;
     else None. The caller decides whether it's too old to show (and says so)."""
     if sample_data.preferred():
-        result = _sample(key, SAMPLE_MODE_NOTE)
+        result = _sample(key, SAMPLE_MODE_NOTE, provider_failed=False)
         if result is not None:
             return result
     with _lock:
@@ -177,7 +186,8 @@ def peek(key: str) -> Optional[CacheResult]:
         return CacheResult(hit[0], hit[1], from_cache=True)
     stored = _read_db(key)
     if stored is None:
-        return _sample(key, "Not calculated on this computer yet, so the bundled sample data is shown.")
+        return _sample(key, "Not calculated on this computer yet, so the bundled sample data is shown.",
+                       provider_failed=False)
     with _lock:
         _memory[key] = stored
     return CacheResult(stored[0], stored[1], from_cache=True)

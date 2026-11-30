@@ -7,6 +7,10 @@ MarketMind run with no API keys and no internet connection.
     Snapshot file      readable, labeled "NOT live", every entry dated, no secrets
     Coverage           with the internet blocked, every page the sample investor
                        can open finds all its data in the sample data
+    Labels             every page showing sample data says so, with its date;
+                       pages without any don't
+    Load button        "Load sample portfolio" adds the holdings, never
+                       overwrites the user's own, and needs login + POST + CSRF
 
 Run:  python -m unittest tests.test_sample_data -v
 """
@@ -84,6 +88,7 @@ class FallbackRuleTests(AppTestCase):
         result = self.get(working_provider)  # the provider would work, but isn't asked
         self.assertEqual(result.value, {"price": 7})
         self.assertTrue(result.sample)
+        self.assertFalse(result.stale)  # nothing failed, so no "Provider unreachable" note
 
     def test_sample_mode_still_fetches_what_the_sample_data_lacks(self):
         self.app.config["DATA_MODE"] = "sample"
@@ -215,6 +220,117 @@ class SampleCoverageTests(AppTestCase):
         self.assertTrue(summary.complete)
         self.assertGreater(summary.total_value, 0)
         self.assertTrue(all(r.stale for r in summary.rows))  # shown as saved data, not live
+
+
+# ---------------------------------------------------------------------------
+# Labels: sample data is never presented as live
+# ---------------------------------------------------------------------------
+class SampleLabelTests(AppTestCase):
+    use_sample_data = True
+
+    def setUp(self):
+        super().setUp()
+        from app.routes.main import ET
+        from app.services import sample_data
+
+        self.register_and_login()
+        self.client.post("/portfolio/load-sample")
+        self.label = f"Snapshot from {sample_data.info()['created_at'].astimezone(ET):%b %d, %Y}, not live."
+
+    def page(self, url):
+        return self.client.get(url).get_data(as_text=True)
+
+    def test_offline_with_default_settings(self):
+        page = self.page("/portfolio/")
+        self.assertIn("Sample data", page)
+        self.assertIn(self.label, page)
+        self.assertIn("couldn't be reached", page)  # the reason
+        self.assertIn("Provider unreachable", page)  # true here: Yahoo was tried and failed
+
+    def test_sample_mode(self):
+        self.app.config["DATA_MODE"] = "sample"
+        for url in ["/portfolio/", "/stocks/AAPL"]:
+            with self.subTest(url=url):
+                page = self.page(url)
+                self.assertIn(self.label, page)
+                self.assertIn("DATA_MODE=sample", page)
+                self.assertNotIn("Provider unreachable", page)  # no provider was asked, so that note would be false
+                self.assertIn("at that time)", page)  # the market's state then, not now
+
+    def test_every_page_showing_data_is_labeled(self):
+        from app.services import research_data as rd
+        from app.services import sample_data
+
+        self.app.config["DATA_MODE"] = "sample"
+        tickers = [h["ticker"] for h in sample_data.load_portfolio()]
+        universe = [c.ticker for c in rd.load_universe()]
+        no_data_pages = {"/", "/portfolio/add"}
+        unlabeled = [url for url in sample_data.page_urls(tickers, universe)
+                     if ".json" not in url and url not in no_data_pages and self.label not in self.page(url)]
+        self.assertEqual(unlabeled, [])
+
+    def test_no_label_without_sample_data(self):
+        from app.services import sample_data
+
+        self.assertNotIn("Snapshot from", self.page("/"))
+        for h in sample_data.load_portfolio():  # this computer has its own fresh prices
+            self.seed_quote(h["ticker"], price=100, previous_close=99)
+        self.assertNotIn("Snapshot from", self.page("/portfolio/"))
+
+
+# ---------------------------------------------------------------------------
+# The "Load sample portfolio" button
+# ---------------------------------------------------------------------------
+class LoadSamplePortfolioTests(AppTestCase):
+    use_sample_data = True
+
+    def holdings(self):
+        from app.models import Holding
+
+        with self.app.app_context():
+            return {h.ticker: (h.shares, h.avg_price, h.purchase_date, h.notes) for h in Holding.query}
+
+    def load(self):
+        return self.client.post("/portfolio/load-sample", follow_redirects=True).get_data(as_text=True)
+
+    def test_button_on_an_empty_portfolio(self):
+        self.register_and_login()
+        page = self.client.get("/portfolio/").get_data(as_text=True)
+        self.assertIn('action="/portfolio/load-sample"', page)
+        self.assertIn("Load sample portfolio", page)
+
+    def test_loads_the_sample_holdings(self):
+        self.register_and_login()
+        page = self.load()
+        self.assertIn("Loaded the sample portfolio: 7 hypothetical holdings", page)
+        held = self.holdings()
+        self.assertEqual(len(held), 7)
+        self.assertEqual(held["AAPL"], (25, 227.48, date(2025, 3, 10), "Sample portfolio"))
+        self.assertNotIn('action="/portfolio/load-sample"', page)  # the button only shows on an empty portfolio
+
+    def test_keeps_the_users_own_holding(self):
+        self.register_and_login()
+        self.seed_quote("AAPL", price=200, previous_close=195)
+        self.client.post("/portfolio/add", data={"ticker": "AAPL", "shares": "3", "avg_price": "100"})
+        self.assertIn("6 hypothetical holdings", self.load())
+        held = self.holdings()
+        self.assertEqual(len(held), 7)
+        self.assertEqual(held["AAPL"][:2], (3, 100))  # untouched
+
+    def test_second_click_adds_nothing(self):
+        self.register_and_login()
+        self.load()
+        self.assertIn("nothing was added", self.load())
+        self.assertEqual(len(self.holdings()), 7)
+
+    def test_needs_login_post_and_csrf(self):
+        response = self.client.post("/portfolio/load-sample")
+        self.assertIn("/login", response.headers["Location"])  # logged out
+        self.register_and_login()
+        self.assertEqual(self.client.get("/portfolio/load-sample").status_code, 405)  # a link can't trigger it
+        self.app.config["WTF_CSRF_ENABLED"] = True
+        self.assertEqual(self.client.post("/portfolio/load-sample").status_code, 400)  # no CSRF token
+        self.assertEqual(self.holdings(), {})
 
 
 if __name__ == "__main__":

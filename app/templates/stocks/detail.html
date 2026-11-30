@@ -26,7 +26,7 @@
     <span class="badge mm-badge-delayed">Delayed data</span>
     <span>Source: {{ source }}.</span>
     <span>Quote time {{ q.market_time and (q.market_time|fromiso|et_time) }}
-        ({{ "market open" if q.market_state == "REGULAR" else "market " ~ (q.market_state or "status unknown")|lower }}).</span>
+        ({{ "market open" if q.market_state == "REGULAR" else "market " ~ (q.market_state or "status unknown")|lower }}{% if sample_notice or stale %} at that time{% endif %}).</span>
     <span>Refreshed from provider {{ fetched_at|et_time }}; cached up to 15 minutes.</span>
     {% if stale %}<span><strong>Provider unreachable:</strong> showing the last cached quote.</span>{% endif %}
 </div>
