@@ -503,3 +503,63 @@ Phase 1 complete.
 - The sensitivity formula recovers a known answer: a made-up stock built to move exactly −0.30% per +0.10 point gives −0.300% (correlation −1.000) over 259 days.
 - Demo portfolio (AAPL, MSFT, JPM, NEE, PLD, XOM, SPY, SHOP.TO): contributions sum to the portfolio's move (+0.811 = +0.811%); SHOP.TO noted as excluded (CAD); Technology 42% and AAPL 30% flagged; NEE/PLD/AAPL/MSFT "hurt", JPM "helped", XOM "no direct rule", SPY "fund"; every holding has a past-year measure; compare NVDA vs AMD (14 measures), same company twice, unknown and junk input handled.
 - Page: 4 answers, 4 source lists; empty portfolio → invitations, compare still works; a copy of the real one-holding portfolio renders all four; logged out → login; all other pages 200. Desktop and phone screenshots checked.
+
+---
+
+## 2026-11-29 — Phase 8, Step 0: Rubric audit and module plan
+
+**Before starting:** Logan added `RUBRIC.md`, a summary of the official INFO SYS 201 capstone rubric that overrides CLAUDE.md where they conflict, and asked for an audit against every item, with no code changes until he approved a plan.
+
+**How the audit was done**
+- Compared each rubric item with the code itself, not just these notes: every import, route, template, `.gitignore`, `requirements.txt`, and the git history.
+- **Simulated the professor's machine:** a throwaway in-memory database, no API keys, and every Yahoo and web call forced to fail. The real database was not touched.
+- Checked all 21 commits for secrets before the repository goes public: `.env` and the database were never committed, and no key appears in any change.
+
+**What it found**
+- **Met:** three or more connected actions (every page builds on the user's holdings), lasting output (SQLite), and many rules (P/L math, validation, the 25% concentration flag, score bands, sentiment thresholds).
+- **Biggest risk: the professor can't run the app yet.** He only guarantees the standard library, pandas, and seaborn, and the app imports nine other modules. There's no sample data, README, or `.env.example`, and the repo is private.
+- **Offline simulation:** 11 of 12 pages showed honest "Data unavailable" messages or a 503 page, but **Insights crashed with a 500 error**: `scoring.price_stats()` lets the provider's error escape. A page full of "Data unavailable" also gives a grader nothing to evaluate, so a labeled sample-data mode is needed.
+- **Two more failures a grader would hit:** without a `.env` file the app refuses to start (the `SECRET_KEY` check). The time format `%-I` works on Mac and Linux but raises an error on Windows, and that filter is on nearly every page.
+- Bootstrap, plotly.js, and the font load from the internet, so without Wi-Fi there's no styling and no charts.
+- **Brain Fry reading:** the dashboard shows *how* the portfolio is doing but not *why* (that's on Insights, with no link). News shows up to 40 articles per holding with no summary at the top.
+- **Conflicts the rubric settles:** `pip freeze` → list only direct dependencies; pytest → the standard library's `unittest`; private → public repo; demo-account command → one-click sample portfolio.
+
+**Decisions (Logan)**
+- Replace six modules with standard-library code: python-dotenv, requests, Flask-SQLAlchemy, Flask-Login, Flask-WTF/WTForms, email-validator.
+- Ask the professor in class on Tuesday, December 1, to approve Flask (required) plus yfinance and vaderSentiment (optional: the app will fall back to sample data). If vaderSentiment is denied, bundle its MIT-licensed code with the license.
+- Use `unittest`, not pytest. Add a one-click "Load sample portfolio" button.
+
+**What we wrote**
+- `MODULES.md`: every third-party module, what it does here, why the standard library can't replace it, what installs with it, and what happens if it isn't approved.
+- `CLAUDE.md`: rubric-override note, the requirements rule, a tech-stack note, and the status section rewritten as the 10-step rubric plan.
+
+**Lesson:** testing under the grader's conditions (no keys, no internet, empty database) found problems that weeks of testing on the developer's Mac never showed, because the Mac's cache always had data to fall back on.
+
+---
+
+## 2026-11-29 — Phase 8, Step 1: Automated tests + four fixes for offline use, Windows, and a missing .env
+
+**Before starting:** Logan said "Yes start step 1". No install: `unittest` is part of Python's standard library (chosen over pytest so the professor needs nothing extra).
+
+**What we built**
+- `tests/`: **35 automated tests** run with `python -m unittest`. Every test starts clean: an in-memory database (the real one is never touched), a temporary instance folder, no API keys, and **the internet blocked** (Python's sockets plus yfinance's entry point, since yfinance reaches Yahoo through a C library that bypasses Python's sockets). When a test needs market data it puts known numbers into the cache first, which is where the app looks before calling a provider. So the results are the same on any computer, online or offline.
+  - `tests/__init__.py`: the shared setup (`AppTestCase`, `TestConfig`, `seed_quote`, `register_and_login`).
+  - `tests/test_rules.py` (18 tests), each compared with an answer worked out by hand in a comment: portfolio math (normal portfolio; unknown symbol + Canadian-dollar stock left out of totals; provider down with nothing saved), sector exposure with a fund, the 25% concentration edges, the score's band edges, weighted average, missing category left out (66, where counting it as zero would give 52.5), too few categories, outlook cutoffs, four sentiment labels with their reason words, and the cache's fresh / stale / no-copy rules.
+  - `tests/test_app.py` (17 tests) drive the whole app through Flask's test client (a pretend browser): registration rules, duplicate username, wrong password, login required; adding a holding, 7 invalid inputs, unknown symbol, duplicate, provider unreachable (saved with a warning), and one user can't see, edit, or delete another's holdings; **every page with no internet** in two situations (nothing saved; prices saved but no history or news); starting with no `SECRET_KEY`; the market-time format; and a scan for date codes that break on Windows.
+- `app/__init__.py`: `create_app(config, instance_path=None)` so tests use a temporary folder.
+- `app/services/scoring.py`: the overall-score rule moved into its own function, `overall_score(categories)`, so it can be tested directly. Same formula, same results.
+
+**Tests first, then fixes.** The first run against the unchanged code: 25 passed, 10 failed, and every failure was a real problem from the audit:
+1. **Insights crashed offline**: `price_stats()` let the provider's error escape. It now returns `None` (logged), and the page shows "Data unavailable".
+2. Fixing that uncovered **a second crash**: `_closes_by_date()` (the 10-year Treasury yield history for the rates question). It only happens when a holding has a saved price but no history, a case the audit's simulation hadn't covered; the second test scenario caught it. It now returns an empty result.
+3. **No `.env` → the app refused to start.** The app now creates a random key once with `secrets.token_hex(32)` (64 characters from the operating system's secure random generator), saves it in `instance/secret_key` (git-ignored, readable only by the user), and reuses it so logins survive restarts. A key in `.env` still takes priority.
+4. **Windows**: the time format `%-I` (hour without a leading zero) raises an error on Windows. The hour is now computed in Python (`hour % 12 or 12`), giving the same "4:00 PM ET" everywhere.
+
+**Problems and fixes**
+- The Windows check flagged its own explanatory comment ("The `%-I` shortcut…"). It now ignores Python comments.
+
+**Testing**
+- `python -m unittest`: **35 tests, all pass** in about 3.3 seconds, with the internet blocked.
+- **Regression on real data** (a copy of the real database, internet blocked, copy deleted afterwards): all 64 research scores recalculated **identical** to the saved Nov 24 batch, confirming the `overall_score` move changed nothing. Portfolio, stock, News, Markets, Developments, Research, and Insights pages all returned 200 with a realistic six-stock portfolio; times read like "Nov 24, 4:03 PM ET".
+- The real `instance/` folder was unchanged after every run.
+- Limitation: there's no Windows computer here, so the Windows fix is checked by the format test and the source scan, not by running on Windows. The clean-install test in Step 6 should include Windows if possible.
